@@ -1,0 +1,238 @@
+🧩 ¿Qué es este archivo?
+Es un SearchDelegate personalizado para Flutter, encargado de:
+
+Recibir texto del usuario (búsqueda).
+Esperar 500 ms antes de buscar (debounce).
+Consultar un callback que devuelve películas.
+Mostrar sugerencias y resultados en tiempo real.
+Enviar una película seleccionada de vuelta a la pantalla que invocó la búsqueda.
+
+Este delegate se integra así:
+DartshowSearch<Movie?>(  context: context,  delegate: SearchMovieDelegate(    searchMovies: fnBuscar,    initialMovies: [],  ),);Mostrar más líneas
+El SearchDelegate controla toda la UI del buscador.
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+🧱 1. Propiedades principales del delegate
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+final SearchMoviesCallback searchMovies;
+List<Movie> initialMovies;
+  
+StreamController<List<Movie>> debouncedMovies = StreamController.broadcast();
+StreamController<bool> isLoadingStream = StreamController.broadcast();
+Timer? _debounceTimer;
+_______________
+✔ searchMovies
+---------------
+Es un callback que recibe un query: String y devuelve un Future<List<Movie>>.
+Este es el motor real de búsqueda.
+________________
+✔ initialMovies
+----------------
+Lista que aparece al entrar a la pantalla (o cuando no se ha escrito nada).
+
+__________________
+✔ debouncedMovies
+------------------
+Stream donde emites las películas tras aplicar debounce.
+Lo usan los StreamBuilder para actualizar la UI.
+
+__________________
+✔ isLoadingStream
+------------------
+Stream que dice si estamos cargando resultados.
+Sirve para animar el icono del AppBar (spinner/refresh).
+
+_________________
+✔ _debounceTimer
+-----------------
+Temporizador que evita disparar la búsqueda en cada tecla.
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+⚙️ 2. Constructor
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+SearchMovieDelegate({
+  required this.searchMovies,
+  required this.initialMovies,
+}) : super(
+  searchFieldLabel: 'Buscar películas',
+);
+
+Aquí defines:
+    - qué función busca películas
+    - qué se muestra al inicio
+    - qué etiqueta aparece en el campo de búsqueda
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+🔁 3. Método clearStreams()
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+void clearStreams() {
+  debouncedMovies.close();
+}
+
+Limpia el stream cuando cierras el buscador (BUENA PRÁCTICA).
+
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+⏱️ 4. Debounce — el corazón del delegate
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+void _onQueryChanged(String query) {
+  isLoadingStream.add(true);
+
+  if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
+
+  _debounceTimer = Timer(
+    const Duration(milliseconds: 500),
+    () async {
+      final movies = await searchMovies(query);
+      initialMovies = movies;
+      debouncedMovies.add(movies);
+
+      isLoadingStream.add(false);
+    },
+  );
+}
+
+🔍 ¿Qué hace?
+
+- Marca el estado como cargando.
+- Cancela un debounce previo si existía.
+- Crea un timer de 500 ms.
+- Tras los 500 ms sin escribir:
+    · Llama a searchMovies(query)
+    · Emite la lista en el stream
+    · Actualiza initialMovies
+    · Notifica que ya no está cargando
+
+
+🎯 Beneficio
+
+No buscas por cada letra → solo cuando el usuario deja de teclear.
+
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+📦 5. Construcción de resultados y sugerencias
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Widget buildResultsAndSuggestions() {
+  return StreamBuilder(
+    initialData: initialMovies,
+    stream: debouncedMovies.stream,
+    builder: (context, snapshot) {
+
+      final movies = snapshot.data ?? [];
+
+      return ListView.builder(
+        itemCount: movies.length,
+        itemBuilder: (context, index) => _MovieItem(
+          movie: movies[index],
+          onMovieSelected: (context, movie) {
+            clearStreams();
+            close(context, movie);
+          },
+        ),
+      );
+    },
+  );
+}
+
+🔍 ¿Qué hace?
+
+- Escucha el stream de películas.
+- Muestra una lista animada y actualizada en tiempo real.
+- Cuando seleccionas una película:
+  · Limpia los streams.
+  · Cierra el buscador enviando el resultado (movie).
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+🎛 6. Acciones del AppBar (buildActions)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Muestra el icono de borrar o el spinner:
+
+StreamBuilder(
+  stream: isLoadingStream.stream,
+  builder: (context, snapshot) {
+    if (snapshot.data ?? false) {
+      return SpinPerfect(... icono girando ...);
+    }
+    return FadeIn(... icono de borrar ...);
+  },
+);
+
+Si isLoading == true    →   animación girando
+Si query no está vacío  →   botón para borrar
+
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+🔙 7. Icono de retroceso (buildLeading)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+IconButton(
+  onPressed: () {
+    clearStreams();
+    close(context, null);
+  },
+  icon: const Icon(Icons.arrow_back_ios_new_rounded),
+);
+
+Cierra la búsqueda devolviendo null.
+
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+🔎 8. Resultados (buildResults)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+return buildResultsAndSuggestions();
+
+Flutter llama esto cuando el usuario envía (ENTER).
+
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+✍️ 9. Sugerencias mientras escribes (buildSuggestions)
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+_onQueryChanged(query);
+return buildResultsAndSuggestions();
+
+Cada vez que cambia el texto:
+  - se ejecuta _onQueryChanged → debounce
+  - se reconstruye el StreamBuilder
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+🎬 10. Widget _MovieItem
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Representa cada película en el listado.
+
+- Toca para seleccionar una película.
+- Muestra:
+  · Imagen del poster
+  · Título
+  · Overview reducido
+  · Rating con estrella
+
+Bien estructurado, eficiente y bonito visualmente.
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+⭐ RESUMEN VISUAL
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Usuario escribe → _onQueryChanged() →
+    espera 500ms →
+        searchMovies(query) →
+            debouncedMovies.add(movies) →
+                StreamBuilder recibe movies →
+                    ListView de resultados
+
+Cuando seleccionas una película:
+clearStreams()
+close(context, movie)
+
+Y el resultado vuelve a la pantalla original.
